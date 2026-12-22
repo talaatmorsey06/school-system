@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>برنامج شؤون المدارس والطلبة</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="login">
+    <form id="loginForm" class="card">
+      <h1>🏫 شؤون المدارس والطلبة</h1>
+      <label>اسم المستخدم<input name="username" autocomplete="off" required maxlength="30"></label>
+      <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label>
+      <label id="confirmLabel" hidden>تأكيد كلمة المرور<input name="confirm" type="password" autocomplete="new-password"></label>
+      <button type="submit">دخول</button>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <header>
+      <h1 id="title">برنامج شؤون المدارس والطلبة</h1>
+      <span id="today"></span>
+      <button id="homeBtn">الرئيسية</button>
+      <button id="logoutBtn" class="danger">خروج</button>
+    </header>
+    <main id="view"></main>
+  </div>
+
+  <dialog id="studentDialog">
+    <form id="studentForm" method="dialog">
+      <h2>بيانات الطالب</h2>
+      <div class="grid" id="studentFields"></div>
+      <div class="actions">
+        <button value="save">حفظ</button>
+        <button value="cancel" formnovalidate class="secondary">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>
