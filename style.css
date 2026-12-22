@@ -45,3 +45,4 @@ dialog::backdrop { background:#0008; }
   .panel { box-shadow:none; padding:0; }
   td input, td select { border:0; }
 }
+.check { flex-direction:row; align-items:center; justify-content:center; }

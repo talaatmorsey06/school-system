@@ -366,6 +366,7 @@ const forms = {
     if (!confirm('سيتم استبدال كل البيانات والمستخدمين. متابعة؟')) return;
     await queue;
     localStorage.setItem(VAULT, JSON.stringify(backup));
+    await forget();
     logout(); alert('تمت الاستعادة. ادخل بحساب من النسخة.');
   },
 };
@@ -378,13 +379,61 @@ view.addEventListener('submit', async e => {
   finally { button.disabled = false; }
 });
 
+/* ========== تذكّر المدير على هذا الجهاز ========== */
+/* يُحفظ مفتاح التشفير (وليس كلمة المرور) في المتصفح حتى يضغط المدير «خروج» */
+function sessionStore(mode, run) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('schoolSession', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('s');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('s', mode), req = run(tx.objectStore('s'));
+      tx.oncomplete = () => { open.result.close(); resolve(req.result); };
+      tx.onerror = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+}
+const remember = () => sessionStore('readwrite', s => s.put({ name: user.name, key: dek }, 'admin')).catch(console.warn);
+const forget = () => sessionStore('readwrite', s => s.delete('admin')).catch(console.warn);
+
+async function autoLogin() {
+  try {
+    const saved = await sessionStore('readonly', s => s.get('admin'));
+    const v = read(VAULT);
+    if (!saved || !v || !v.users.some(u => u.name === saved.name)) return;
+    const plain = await crypto.subtle.decrypt(AES(fromB64(v.iv)), saved.key, fromB64(v.data));
+    const data = JSON.parse(new TextDecoder().decode(plain));
+    if (data.roles[saved.name] !== 'admin' || user) return;
+    vault = v;
+    load(data, saved.key, saved.name);
+    await commit('دخول تلقائي للمدير');
+    showApp();
+  } catch (e) { console.warn(e); forget(); }
+}
+
+function load(data, key, name) {
+  db = { ...emptyDB(), ...data };
+  const safe = x => /^\w+$/.test(x.id);
+  db.students = db.students.filter(safe); db.budget = db.budget.filter(safe);
+  dek = key; user = { name, role: ROLES[db.roles[name]] ? db.roles[name] : 'viewer' };
+}
+
+function showApp() {
+  loginForm.reset();
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  $('#today').textContent = `${user.name} (${ROLES[user.role]}) — ${today()}`;
+  resetIdle();
+  go('home');
+}
+
 /* ========== الدخول والخروج ========== */
 const loginForm = $('#loginForm');
 localStorage.removeItem('schoolLastAdmin');
 function showLogin() {
   const v = read(VAULT), legacy = !v && read(LEGACY), setup = !v && !legacy;
-  $('#confirmLabel').hidden = !setup;
-  loginForm.confirm.required = setup;
+  $('#showPass').checked = false;
+  loginForm.password.type = 'password';
   loginForm.password.minLength = setup ? MIN_PASS : 0;
   loginForm.username.value = '';
   loginForm.username.focus();
@@ -418,10 +467,7 @@ async function signIn(name, pass) {
     localStorage.setItem(FAILS, JSON.stringify(lock));
     throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة.');
   }
-  db = { ...emptyDB(), ...opened.data };
-  const safe = x => /^\w+$/.test(x.id);
-  db.students = db.students.filter(safe); db.budget = db.budget.filter(safe);
-  dek = opened.key; user = { name, role: ROLES[db.roles[name]] ? db.roles[name] : 'viewer' };
+  load(opened.data, opened.key, name);
   db.log = [...lock.list, ...db.log];
   localStorage.removeItem(FAILS);
   await commit('تسجيل دخول');
@@ -437,15 +483,10 @@ loginForm.addEventListener('submit', async e => {
     if (read(VAULT)) await signIn(name, pass);
     else {
       if (!name) throw new Error('اكتب اسم المستخدم.');
-      if (!read(LEGACY) && pass !== loginForm.confirm.value) throw new Error('كلمتا المرور غير متطابقتين.');
       await firstRun(name, pass);
     }
-    loginForm.reset();
-    $('#login').hidden = true;
-    $('#app').hidden = false;
-    $('#today').textContent = `${user.name} (${ROLES[user.role]}) — ${today()}`;
-    resetIdle();
-    go('home');
+    if (isAdmin()) await remember(); else await forget();
+    showApp();
   } catch (err) { alert(err.message); }
   finally { button.disabled = false; }
 });
@@ -464,11 +505,13 @@ function logout(reason) {
 let idleTimer;
 function resetIdle() {
   clearTimeout(idleTimer);
-  if (user) idleTimer = setTimeout(() => logout('خروج تلقائي لعدم النشاط'), IDLE_MINUTES * 60000);
+  if (user && !isAdmin()) idleTimer = setTimeout(() => logout('خروج تلقائي لعدم النشاط'), IDLE_MINUTES * 60000);
 }
 ['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, resetIdle, true));
 /* نافذتان مفتوحتان قد تمسح إحداهما تعديلات الأخرى */
+$('#showPass').addEventListener('change', e => { loginForm.password.type = e.target.checked ? 'text' : 'password'; });
 window.addEventListener('storage', e => { if (e.key === VAULT) logout(); });
 showLogin();
+autoLogin();
 $('#homeBtn').addEventListener('click', () => go('home'));
-$('#logoutBtn').addEventListener('click', () => logout('تسجيل خروج'));
+$('#logoutBtn').addEventListener('click', async () => { await forget(); logout('تسجيل خروج'); });
